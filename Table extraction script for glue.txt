@@ -1,0 +1,50 @@
+import sys
+from awsglue.transforms import *
+from awsglue.utils import getResolvedOptions
+from pyspark.context import SparkContext
+from awsglue.context import GlueContext
+from awsglue.job import Job
+from awsglue.dynamicframe import DynamicFrame
+from awsgluedq.transforms import EvaluateDataQuality
+from sap_odata_state_management.state_manager import StateManagerFactory, StateManagerType, StateType
+
+args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+sc = SparkContext()
+glueContext = GlueContext(sc)
+spark = glueContext.spark_session
+job = Job(glueContext)
+job.init(args['JOB_NAME'], args)
+
+# Default ruleset used by all target nodes with data quality enabled
+DEFAULT_DATA_QUALITY_RULESET = """
+    Rules = [
+        ColumnCount > 0
+    ]
+"""
+
+key = "SAPOData_node1765449158076"
+state_manager = StateManagerFactory.create_manager(
+    manager_type=StateManagerType.JOB_TAG, state_type=StateType.DELTA_TOKEN, options={"job_name": args['JOB_NAME'], "logger": glueContext.get_logger()}
+)
+options = {
+    "connectionName": "SAP OData - PRD Connection",
+    "entityName": "/sap/opu/odata/sap/ZODATA_BSEG_V2_SRV/FactsOfZCDS_BSEG_V2",
+    "ENABLE_CDC": "true"
+}
+connector_options = state_manager.get_connector_options(key)
+options.update(connector_options)
+
+
+# Script generated for node SAP OData
+
+SAPOData_node1765449158076 = glueContext.create_dynamic_frame.from_options(connection_type="sapodata", connection_options=options, transformation_ctx="SAPOData_node1765449158076")
+
+# Script generated for node Amazon S3
+EvaluateDataQuality().process_rows(frame=SAPOData_node1765449158076, ruleset=DEFAULT_DATA_QUALITY_RULESET, publishing_options={"dataQualityEvaluationContext": "EvaluateDataQuality_node1765449072301", "enableDataQualityResultsPublishing": True}, additional_options={"dataQualityResultsPublishing.strategy": "BEST_EFFORT", "observations.scope": "ALL"})
+AmazonS3_node1765449165123 = glueContext.getSink(path="s3://suprajit-sap-prd-data/BSEG", connection_type="s3", updateBehavior="UPDATE_IN_DATABASE", partitionKeys=[], enableUpdateCatalog=True, transformation_ctx="AmazonS3_node1765449165123")
+AmazonS3_node1765449165123.setCatalogInfo(catalogDatabase="sap-prod",catalogTableName="ZODP_CDS_BSEG")
+AmazonS3_node1765449165123.setFormat("glueparquet", compression="uncompressed")
+AmazonS3_node1765449165123.writeFrame(SAPOData_node1765449158076)
+
+state_manager.update_state(key, SAPOData_node1765449158076.toDF())
+job.commit()
